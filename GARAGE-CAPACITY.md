@@ -1,9 +1,9 @@
 # Experimental registration allowance toggle
 
 **Known regression: do not use this prototype for normal play.** Extra
-registrations have produced multiple assigned cars for one protagonist, and a
-newly registered car was missing from the map after a save reload. Preserve the
-pre-test save. Registration beyond 12 does not establish safe storage.
+registrations were followed by multiple assigned cars for one protagonist and
+inconsistent phone status. Preserve the pre-test save. Registration beyond 12
+does not establish safe storage.
 
 Based on VI-Patch 1.9.5, commit `64766a7`. This prototype overrides the
 story vehicle manager's allowance getter with 40. Pay 'n' Spray uses this
@@ -26,9 +26,10 @@ fails, it tries to restore the previous eight bytes. An unfamiliar script is
 left alone. Status and errors go to `/data/vi-patch/payload.log`.
 
 The setting is not persisted. A fresh game process starts with its original
-scripts. Reloading a save can also recreate the story script within the same
-process, removing the override. Test build 2 does not automatically reapply it. Restarting only the payload does not clear an override already in
-game memory; the next toggle detects its actual state.
+scripts. Restarting only the payload does not clear an override already in
+game memory; the next toggle detects its actual state. Test build 2 has no
+automatic reapplication mechanism. The player corrected their initial report:
+reapplying the patch after loading the save was not necessary in that test.
 
 ## What is verified
 
@@ -66,15 +67,20 @@ reported registering another car.
 
 Further testing exposed unresolved problems:
 
-- Reloading the save recreated the story script at a different address in the
-  same game process. The override was absent until the player used the toggle
-  again; they did not restart the ELF.
+- The initial report of needing to reapply the patch after loading a save was
+  withdrawn by the player: they had sold the Jugular and reloaded the save.
+  Earlier logs showed different script addresses, but do not establish that
+  this save load removed the override. A reload-related patch failure is not
+  confirmed.
 - The player reported multiple personal-car map icons for Jason. A read-only
   snapshot independently found two tracked vehicles with the same owner and
   the same assigned-state flag. It found one assigned vehicle for the other
   owner. This establishes a duplicate assignment state, not its original cause.
-- The newly registered Jagular remained registered but was missing from the map.
-  Its delivery and correct storage remain unverified.
+- The player successfully requested the Jugular and reported that the previous
+  car's map icon seemed to disappear. Correct assignment/storage remains
+  unresolved: their confirmed PS5 screenshot shows Sandking XT above the
+  Garage heading and Jugular below it, both with the same teal status badge.
+  The screenshot does not independently establish the badge's meaning.
 
 The original allowance is a base value plus eligible garage spaces. Read-only
 inspection observed a base value of 2. Raising the getter does not create
@@ -84,9 +90,9 @@ early if it cannot obtain a destination and has no fallback. This is a plausible
 explanation for the duplicate assignments, but the exact failed runtime branch
 has not been captured.
 
-No repair of vehicle records or save data has been attempted. Automatically
-reapplying the override after reload would address only the lost override, not
-the unresolved ownership/storage behavior.
+No repair of vehicle records or save data has been attempted. The investigation
+is focused on assignment, phone status and storage; automatic reapplication is
+not an established fix for the reported behavior.
 
 ## Validation still required
 
