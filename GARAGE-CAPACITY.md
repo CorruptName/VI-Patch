@@ -7,7 +7,7 @@ automatically on launch.
 
 ## Use
 
-Load `vi-patch-garage-test1.elf` in place of the regular VI-Patch payload.
+Load `vi-patch-garage-test2.elf` in place of the regular VI-Patch payload.
 Open the pause menu and hold **L3 + R3** (both stick buttons, no other buttons)
 for one second. Release both before toggling again. A notification reports
 whether the override was enabled or the original calculation was restored.
@@ -37,6 +37,10 @@ game memory; the next toggle detects its actual state.
 - Eight bytes at function offset `+3` replace the initial base-value load/store
   with `push_i32 40; return_1`. The original frame setup remains unchanged.
   OpenRAGE independently decoded the replacement instructions.
+- Test build 1 loaded successfully but refused the toggle because firmware 13.60
+  returned a 1096-byte process record while the SDK structure is 1088 bytes.
+  Test build 2 uses a bounded 2048-byte buffer; a read-only console probe
+  confirmed successful process-state reads. No garage write occurred in test 1.
 - The payload builds with LLVM 18.1.8 and PS5 Payload SDK 0.50. Twenty isolated
   tests cover discovery, changed code/build rejection, enable/restore, repeated
   requests, stale/duplicate pointers, read failure and partial-write rollback.

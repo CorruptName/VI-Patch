@@ -49,7 +49,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-garage-test1"
+#define VERSION   "1.9.5-garage-test2"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -2740,17 +2740,23 @@ static int gc_write_game(void *ctx, uint64_t a, const void *p, size_t n) {
 }
 static int gc_process_state(void) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, g_pid};
-    struct kinfo_proc info; size_t n = sizeof info;
-    memset(&info, 0, sizeof info);
-    if (sysctl(mib, 4, &info, &n, NULL, 0) || n < offsetof(struct kinfo_proc, ki_stat) + sizeof info.ki_stat || info.ki_pid != g_pid) return -1;
-    return info.ki_stat;
+    /* Firmware 13.60 returns 1096 bytes; SDK 0.50's struct is 1088.
+     * Keep room for the trailing fields instead of accepting ENOMEM data. */
+    union { struct kinfo_proc info; uint8_t room[2048]; } data;
+    size_t n = sizeof data; memset(&data, 0, sizeof data);
+    if (sysctl(mib, 4, &data, &n, NULL, 0) || n < sizeof data.info ||
+        data.info.ki_structsize < (int)sizeof data.info || (size_t)data.info.ki_structsize > n || data.info.ki_pid != g_pid) return -1;
+    return data.info.ki_stat;
 }
 static void garage_toggle(void) {
     struct gc_memory m = {NULL, gc_read_game, gc_write_game, g_base};
     struct gc_target target = {0};
     uint8_t paused = 0;
     int state = gc_process_state();
-    if (state < 0 || state == 4 || find_gta() != g_pid || rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) || !paused) {
+    if (state < 0 || state == 4 || find_gta() != g_pid) {
+        lg("Garage: process check refused state=%d", state); notify("Garage: process state unavailable; unchanged"); return;
+    }
+    if (rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) || !paused) {
         notify("Garage: open the pause menu before toggling"); return;
     }
     int result = gc_find(&m, &target);
