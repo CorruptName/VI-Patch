@@ -42,13 +42,17 @@
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include "colorfilter.h"   /* before patches.h: Color filter types (PR #105, SoftCastleCode) */
+#include "garage_capacity.h"
+#include "phone_assignment.h"
+#include "registration_limit.h"
+#include "garage_menu.h"
 #ifdef PRIVATE
 #include "patches_private.h"
 #else
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5"
+#define VERSION   "1.9.5-garage-test9"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -218,6 +222,15 @@ static int group_state(uint64_t base, const struct pgroup *g) {
         const struct pline *l = &g->l[i];
         hexb(l->orig, o, sizeof o); hexb(l->new_, nw, sizeof nw);
         if (phys_rw(base + l->rva, cur, l->n, 0)) return S_FAIL;
+        /* The garage menu extends these two VI-Patch table references. Accept
+         * only our exact displacement and owned block signature on reattach. */
+        if(g->l==g_names&&(l->rva==0x8F6B880u||l->rva==0x8F6B954u)){
+            unsigned off=l->rva==0x8F6B880u?3:9;
+            uint32_t want=l->rva==0x8F6B880u?GM_TEXT-(0x8F6B880u+7):GM_ROWS-(0x8F6B95Au+7);
+            uint32_t magic[2]={0};
+            if(gc_u32(cur+off)==want&&!phys_rw(base+GM_RVA,magic,sizeof magic,0)&&magic[0]==GM_MAGIC&&magic[1]==GM_SIZE)
+                memcpy(cur+off,nw+off,4);
+        }
         if (!memcmp(cur, o, l->n)) orig++;
         else if (!memcmp(cur, nw, l->n)) done++;
     }
@@ -2727,6 +2740,25 @@ static void cf_tick(void) {
     else if (ev == CF_EV_ERR) { if (!g_cf_err) lg("Color filter: override slot not readable / writable"); g_cf_err = 1; }
     else g_cf_err = 0;
 }
+/* Garage service: native VI-Patch warning/status row and over-limit
+ * save detection. No hotkey or public disable action. */
+static int gc_read_game(void *ctx, uint64_t a, void *p, size_t n) {
+    (void)ctx; return kernel_proc_copyout(g_pid, (intptr_t)a, p, n);
+}
+static int gc_write_game(void *ctx, uint64_t a, const void *p, size_t n) {
+    (void)ctx; return kernel_proc_copyin(g_pid, p, (intptr_t)a, n);
+}
+static int gc_process_state(void) {
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, g_pid};
+    /* Firmware 13.60 returns 1096 bytes; SDK 0.50's struct is 1088.
+     * Keep room for the trailing fields instead of accepting ENOMEM data. */
+    union { struct kinfo_proc info; uint8_t room[2048]; } data;
+    size_t n = sizeof data; memset(&data, 0, sizeof data);
+    if (sysctl(mib, 4, &data, &n, NULL, 0) || n < sizeof data.info ||
+        data.info.ki_structsize < (int)sizeof data.info || (size_t)data.info.ki_structsize > n || data.info.ki_pid != g_pid) return -1;
+    return data.info.ki_stat;
+}
+#include "garage_runtime.h"
 static void rows_tick(void) {
     vip_rows_tick(code_is(0x151bf25u, "e9d6e4a407cccc"));   /* Weather fix 3.3 site in place */
     tog_tick();
@@ -2796,14 +2828,18 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             if (c != g_cave) lg(c ? "FOV: view cave present, following " FOVCFG : "FOV: view cave not present, nothing is written");
             g_cave = c;
         }
+        garage_save_fast(); /* Also run when the outer pass exhausts its time budget. */
         own_tick();
         fov_tick();
+        garage_tick();
+        garage_save_fast();
         int alive = 1;
         int64_t fast_at = now_ms() + 250, cf_at = 0;
         for (int64_t wait; (wait = t0 + 1000 - now_ms()) > 0;) {   /* pad every 50 ms, Color filter every 100 ms, rc_fast every 250 ms */
             usleep((useconds_t)(wait < 50 ? wait : 50) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             rc_pad();
+            garage_save_fast();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
             if (now_ms() >= cf_at) { cf_at = now_ms() + 100; cf_tick(); }
@@ -2833,6 +2869,8 @@ static uint64_t patch_game(pid_t pid, int n) {
     for (int i = 0; i < 1000 && !(g_cr3 = proc_cr3(pid)); i++) usleep(10000);
     lg("GTA pid %d base 0x%llx cr3 %llx", pid, (unsigned long long)base, (unsigned long long)g_cr3);
     if (!base || !g_cr3) { notify("could not reach the game"); return 0; }
+    g_pid=pid;g_base=base;
+    int garage_started=garage_bootstrap();
     /* own memory block: made later by own_tick, always (Gyro aim can be switched on live from its row, Color filter's
        own presets use it); patches that live in it are applied then */
     g_own = 0; g_own_pending = 1;
@@ -2841,6 +2879,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     int st[48];
     /* wait until the code is loaded: every group either original or already patched (max 60 s) */
     for (int t = 0; t < 3000; t++) {
+        if(!garage_started)garage_started=garage_bootstrap();
         int ready = 1;
         for (int i = 0; i < n; i++) { if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue; st[i] = group_state(base, &GROUPS[i]); if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0; }
         if (ready) break;

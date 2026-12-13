@@ -18,6 +18,8 @@ VI-Patch is a set of patches for Grand Theft Auto VI. Use them with [PS Patch Sy
 
 ## Patches
 
+- **Expanded vehicle registration (experimental fork, test9):** raises the registration allowance to 40, corrects phone assignments and Pay 'n' Spray's counter/list, and provides a one-time enable option with a backup warning and locked **Stored vehicles: X/40** status. Over-limit saves and saved opt-ins activate automatically without opening Settings; separate unmodded saves stay off. Start the payload before GTA. Forty-car safety is not established, and no physical garage spaces are added. See [setup, validation and limitations](GARAGE-CAPACITY.md).
+
 - **Unlock FPS (XML only)**: 60 FPS at 60 Hz, or 120 FPS at 120 Hz (forced on in PS Patch System settings).
 
 - **60 FPS**: removes the 30 fps cap. Needs 120 Hz forced on in PS Patch System settings.
