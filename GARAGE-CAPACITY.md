@@ -1,7 +1,13 @@
 # Experimental registration allowance toggle
 
+**Known regression: do not use this prototype for normal play.** Extra
+registrations have produced multiple assigned cars for one protagonist, and a
+newly registered car was missing from the map after a save reload. Preserve the
+pre-test save. Registration beyond 12 does not establish safe storage.
+
 Based on VI-Patch 1.9.5, commit `64766a7`. This prototype overrides the
-registration allowance used by Pay 'n' Spray with 40. It does not add physical
+story vehicle manager's allowance getter with 40. Pay 'n' Spray uses this
+getter, but so do other vehicle-management paths. It does not add physical
 garage spaces or enlarge the phone list. The new feature does not activate
 automatically on launch.
 
@@ -20,7 +26,8 @@ fails, it tries to restore the previous eight bytes. An unfamiliar script is
 left alone. Status and errors go to `/data/vi-patch/payload.log`.
 
 The setting is not persisted. A fresh game process starts with its original
-scripts. Restarting only the payload does not clear an override already in
+scripts. Reloading a save can also recreate the story script within the same
+process, removing the override. Test build 2 does not automatically reapply it. Restarting only the payload does not clear an override already in
 game memory; the next toggle detects its actual state.
 
 ## What is verified
@@ -50,37 +57,49 @@ layout, script identity, build ID, code size and complete normalized function
 hash must match. Unrelated executable edits are compatible if these remain
 intact. This is not a claim of compatibility with later game versions.
 
-## Live results so far
+## Live results and known issues
 
-Test build 2 loaded successfully. Enabling and restoring the override both
-completed with successful byte verification and process resume. The player
-confirmed that On makes Register available and Off restores the 12-car
-restriction. On December 13, 2026, the player reported registering an additional
-car using a separate save and seeing 13 cars in the phone list. This confirms
-registration beyond 12 and phone-list visibility. Delivery and persistence after
-reloading the test save remain unverified.
+Test build 2 enables Register beyond the original allowance; Off restores the
+12-car restriction. On December 13, 2026, the player reported registering a 13th
+car on a separate save and seeing 13 cars in the phone. They subsequently
+reported registering another car.
 
-## Remaining live tests
+Further testing exposed unresolved problems:
 
-This is a test build, not a validated 40-car release. Registration and phone-list
-visibility have been demonstrated at 13 cars; delivery and preservation across a
-save/load cycle still need testing. Forty is the requested override target. Save Garage reports a
-40-entry phone-list limit, but that is a different count and is not independently
-confirmed here. The registration count excludes certain records, so this
-override does not enforce a 40-entry phone total.
+- Reloading the save recreated the story script at a different address in the
+  same game process. The override was absent until the player used the toggle
+  again; they did not restart the ELF.
+- The player reported multiple personal-car map icons for Jason. A read-only
+  snapshot independently found two tracked vehicles with the same owner and
+  the same assigned-state flag. It found one assigned vehicle for the other
+  owner. This establishes a duplicate assignment state, not its original cause.
+- The newly registered Jagular remained registered but was missing from the map.
+  Its delivery and correct storage remain unverified.
 
-Start with a separate manual save and test only one additional eligible car:
+The original allowance is a base value plus eligible garage spaces. Read-only
+inspection observed a base value of 2. Raising the getter does not create
+additional parking/storage slots. The registration path calls a previous-car
+storage routine and then assigns the new car. That storage routine can return
+early if it cannot obtain a destination and has no fallback. This is a plausible
+explanation for the duplicate assignments, but the exact failed runtime branch
+has not been captured.
 
-1. At the existing allowance, confirm Register is disabled.
-2. Pause, enable the override, reopen the shop, and confirm Register is available.
-3. Register one car, check the phone list and request that car.
-4. Save to a separate test slot. Keep the pre-test manual slot.
-5. Reload the test slot and check all previously owned cars and the new car.
-6. Re-enable after a game restart before attempting another registration.
+No repair of vehicle records or save data has been attempted. Automatically
+reapplying the override after reload would address only the lost override, not
+the unresolved ownership/storage behavior.
 
-Do not interpret a successful 13th-car test as proof that 40 entries work.
-Behavior of excess registrations when the override is off remains to be tested.
-The toggle itself does not delete vehicles or edit saves.
+## Validation still required
+
+This is not a validated 40-car release. Forty is the requested override target.
+Save Garage reports a 40-entry phone-list limit, but that is a different count
+and is not independently confirmed here. The registration count excludes
+certain records, so this override does not enforce a 40-entry phone total.
+
+Further work must establish correct previous-car storage, single-car assignment
+per protagonist, delivery, and save/load behavior before more registrations.
+Whether excess cars are preserved with the override off remains unverified.
+The toggle itself writes script instructions, not vehicle records or saves;
+the changed game behavior can nevertheless affect saved vehicle state.
 
 References: [OpenRAGE](https://github.com/ragetools/openrage),
 [Save Garage's vehicle-limit description](https://savegarage.dev/vehicles),
