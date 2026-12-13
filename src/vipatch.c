@@ -43,13 +43,14 @@
 #include <ps5/klog.h>
 #include "colorfilter.h"   /* before patches.h: Color filter types (PR #105, SoftCastleCode) */
 #include "garage_capacity.h"
+#include "phone_assignment.h"
 #ifdef PRIVATE
 #include "patches_private.h"
 #else
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-garage-test2"
+#define VERSION   "1.9.5-garage-test3"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -2751,6 +2752,7 @@ static int gc_process_state(void) {
 static void garage_toggle(void) {
     struct gc_memory m = {NULL, gc_read_game, gc_write_game, g_base};
     struct gc_target target = {0};
+    struct gp_target phone = {0};
     uint8_t paused = 0;
     int state = gc_process_state();
     if (state < 0 || state == 4 || find_gta() != g_pid) {
@@ -2772,12 +2774,13 @@ static void garage_toggle(void) {
      * an address across script unload/reload or trust an earlier byte check. */
     result = GC_READ_ERROR;
     if (stopped && !rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) && paused)
-        result = gc_set_stopped(&m, want, &target);
+        result = garage_bundle_set_stopped(&m, want, &target, &phone);
     int resumed = kill(g_pid, SIGCONT);
     lg("Garage: want=%d result=%d stopped=%d resume=%d program=%llx code=%llx", want, result, stopped, resumed,
        (unsigned long long)target.program, (unsigned long long)target.code);
+    lg("Garage phone: on=%d program=%llx code=%llx", phone.on,(unsigned long long)phone.program,(unsigned long long)phone.code);
     if (resumed) { notify("Garage: resume failed; restart the game"); return; }
-    if (!result) notify(want ? "Garage: registration allowance 40 (experimental)" : "Garage: original registration allowance restored");
+    if (!result) notify(want ? "Garage: allowance 40 + phone assignment fix (test 3)" : "Garage: original allowance and phone behavior restored");
     else if (result == GC_ROLLBACK_ERROR) notify("Garage: restore verification failed; restart the game");
     else notify("Garage: toggle failed (%d); see payload.log", result);
 }
