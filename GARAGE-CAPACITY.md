@@ -1,40 +1,70 @@
-# Experimental registration allowance toggle
+# Experimental expanded vehicle registration
 
 **Experimental: storage and save compatibility testing is ongoing.** Extra
 registrations were followed by inconsistent assignment status. Test3 corrects
 the reported phone issue, but a replaced car can remain in the world. Preserve
 the pre-test save. Registration beyond 12 does not establish safe storage.
 
-Based on VI-Patch 1.9.5, commit `64766a7`. Test build 4 changes the registration
-eligibility check to compare against 40 and keeps the phone assignment fix.
-It leaves the story manager's garage-capacity calculation unchanged. Earlier
-builds overrode that shared calculation, which other vehicle-management paths
-also use. No physical spaces or phone-list slots are added, and the feature
-does not activate automatically on launch.
+Based on VI-Patch 1.9.5, commit `64766a7`. Test build 5 keeps the narrow 40-car
+registration check and phone assignment fix, adds a VI-Patch warning/status row,
+and corrects the shop's allowance display and list capacity. The physical
+garage-capacity getter remains original. No physical spaces or phone-list slots
+are added. Earlier test results below are retained as history.
 
 ## Use
 
-Load `vi-patch-garage-test4.elf` in place of the regular VI-Patch payload.
-Open the pause menu and hold **L3 + R3** (both stick buttons, no other buttons)
-for one second. Release both before toggling again. A notification reports
-whether registration limit 40 plus the phone assignment correction were enabled, or
-both original behaviors were restored. Close and reopen the shop and phone
-menus after toggling. Stop an existing VI-Patch payload before replacing it.
+Stop an existing VI-Patch payload before loading `vi-patch-garage-test5.elf`.
+The existing Unlock hidden settings option must be enabled for the menu row.
+Open Settings > VI-PATCH > Experimental. Before activation, the row offers
+**Enable expanded registration (X/12)** and displays this description:
 
-The toggle is deliberately limited to the pause menu. The payload briefly
-suspends the process, verifies that suspension completed, rechecks the scripts,
-writes two three-byte registration instructions and three phone-script bytes,
-reads them back, then resumes the process. A recognized eight-byte capacity
-override from test2/3 is restored to original code during migration. All three
-targets are validated before writing. If a write
-fails, it attempts to restore the previous state. An unfamiliar script is
-left alone. Status and errors go to `/data/vi-patch/payload.log`.
+> EXPERIMENTAL: This feature may permanently change your save. Please back up
+> your save data BEFORE enabling it. There is no supported undo option.
 
-The setting is not persisted. A fresh game process starts with its original
-scripts. Restarting only the payload does not clear an override already in
-game memory; the next toggle detects its actual state. Test build 4 has no
-automatic reapplication mechanism. The player corrected their initial report:
-reapplying the patch after loading the save was not necessary in that test.
+The user requested this visible warning in place of a separate dialog. Selecting
+the row's enable control applies the feature. The activated row becomes read-only
+**Stored vehicles: X/40**, without an ordinary Disable action. L3 + R3 has been
+removed. Close and reopen Settings, the shop and phone after installation.
+
+An already over-limit save activates automatically once its filtered count is
+stable **and the pause menu is open**; no button combination is needed. Automatic
+code changes during active gameplay are not implemented. The counter follows
+the inspected shop count filters rather than raw inventory length. Unknown
+containers or unreadable state produce no inferred count and do not auto-enable.
+
+The payload briefly suspends the paused game, verifies suspension and pause,
+revalidates all four script targets, applies the bundle, verifies its writes,
+and resumes. Failures attempt to restore preceding states. Recognized test2/3
+capacity overrides are restored to original code. No save data is edited.
+Status and errors go to `/data/vi-patch/payload.log`.
+
+This is runtime activation, not a durable per-save marker. Existing script
+patches can remain through loading another slot in the same process; stopping
+the payload does not remove them. A fresh game process starts with original
+scripts, and over-limit detection can reapply the mod while this fork is running.
+Remembering opt-in for a save that has 12 or fewer counted cars after restart,
+and strict per-slot isolation, remain unimplemented.
+
+## Test build 5 validation
+
+- Shared shop setup function `0x600C66`, 560 bytes, normalized FNV `0xEB40F94B`;
+  list builder `0x8455BB`, 2946 bytes, normalized FNV `0xDCBAEF2D`.
+- Nine-byte sites `0x600CC7` and `0x8455C1` replace the shop-only capacity calls
+  with `push_u8 40` and three existing VM no-ops. Independent decoding preserves
+  all subsequent instruction addresses. The original count call is retained.
+- The native VI-Patch row uses its own memory and value binding, extends the
+  existing row and translation tables, and never repurposes a saved setting.
+- 92 isolated script-patch tests and 19 menu/count tests passed. Full PS5 payload
+  builds cleanly with SDK 0.50 and LLVM 18.1.8.
+- On the manually loaded 13-phone-car test save, the reader returned 13 while
+  the raw inventory contained 14 vehicle records. Test5 automatically enabled
+  while paused. Independent read-only validation confirmed registration, phone
+  and shop patches on, with the physical-capacity getter original.
+- Before/after inventory comparison retained all 14 IDs with no changes to the
+  compared registration, owner, flags, property, slot or container fields.
+- Visual menu/shop verification and manual activation on an at-limit save are
+  still pending. Unregistered garaged cars and broader save layouts need further
+  count validation; one matching save is not a universal count guarantee.
 
 ## What is verified
 
@@ -213,10 +243,12 @@ Stopping the payload alone does not remove its existing script patches; the
 test above restarted GTA. A fresh backup of the manually saved test state was
 taken beforehand, separately from the original pre-mod backup.
 
-Planned follow-ups are correcting the shop counter/list, investigating whether
-leftover cars accumulate and need a registration-preserving world-cleanup
-fallback, and explicit per-save opt-in with automatic reapplication. None is
-implemented. Per-save activation requires a verified
+At the end of test4, follow-ups were correcting the shop counter/list, checking
+whether leftover cars accumulate, and per-save activation. Test5 now supplies
+the shop change and count-based activation described above. The player's later
+delivery sequence left only the first overflow car behind; subsequent requests
+replaced the latest assigned car, without an accumulating set in that sequence.
+Cleanup remains deferred. Durable per-save opt-in requires a verified
 loaded-save identity; a raw phone count, slot filename or modification time is
 not sufficient. Any required startup protection would still depend on the
 payload actually running, and must precede relevant save-load validation.
@@ -248,7 +280,12 @@ clang --target=wasm32 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Werro
   -Wl,--no-entry -Wl,--export-all src/garage_capacity_test.c -o garage-tests.wasm
 node src/test_garage.mjs garage-tests.wasm /path/to/capacity-original.bin \
   /path/to/phone-original-1a341d.bin /path/to/phone-original-28a5f8.bin \
-  /path/to/registration-original.bin
+  /path/to/registration-original.bin /path/to/shop-builder-original.bin \
+  /path/to/shop-list-original.bin
+
+clang --target=wasm32 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Werror -O2 \
+  -Wl,--no-entry -Wl,--export-all src/garage_menu_test.c -o garage-menu-tests.wasm
+node src/test_garage_menu.mjs garage-menu-tests.wasm
 ```
 
 Build the PS5 payload with the repository's existing SDK build instructions.

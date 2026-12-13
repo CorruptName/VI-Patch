@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-const [wasmPath,fixturePath,badgePath,listPath,registrationPath]=process.argv.slice(2);
+const [wasmPath,fixturePath,badgePath,listPath,registrationPath,shopBuilderPath,shopListPath]=process.argv.slice(2);
 if(!wasmPath||!fixturePath)throw new Error('Usage: node test_garage.mjs tests.wasm capacity-original.bin');
 const fixture=await readFile(fixturePath);
 if(fixture.length!==227)throw new Error('Expected the locally extracted 227-byte capacity function');
@@ -19,6 +19,13 @@ if(registrationPath){
   if(registration.length!==845)throw new Error('Registration fixture must be 845 bytes');
   new Uint8Array(instance.exports.memory.buffer,instance.exports.registration_fixture_address(),845).set(registration);
   count=70;
+}
+if(shopBuilderPath||shopListPath){
+  if(!registrationPath||!shopBuilderPath||!shopListPath)throw new Error('Supply registration and both shop fixtures');
+  const a=await readFile(shopBuilderPath),b=await readFile(shopListPath);
+  if(a.length!==560||b.length!==2946)throw new Error('Shop fixtures must be 560 and 2946 bytes');
+  new Uint8Array(instance.exports.memory.buffer,instance.exports.shop_fixture_address(),3506).set(Buffer.concat([a,b]));
+  count=92;
 }
 for(let i=0;i<count;i++){
   const result=instance.exports.run_test(i);
