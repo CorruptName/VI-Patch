@@ -157,8 +157,25 @@ and the matching limit in its error text. All other eligibility checks remain.
 - Independent decoding confirms exactly two changes from loading the supplied
   allowance to pushing 40. Instruction lengths and all branch targets remain.
 - Live read-only preflight matched registration, phone and original capacity
-  code. Seventy isolated tests passed. In-game registration/storage behavior
-  with test4 is not yet verified.
+  code. Seventy isolated tests passed. The player subsequently registered an
+  additional car with test4 enabled. Read-only inspection confirmed one new
+  registered inventory record, no missing records, registration and phone
+  patches enabled, and the original physical-capacity calculation intact.
+
+The shop screenshots show `13/12 Stored vehicles` before registration and a
+12-entry Stored Vehicles list afterward. Test4 does not change these UI paths.
+The inspected list builder uses a capacity-based row budget, reserves
+protagonist rows, and groups remaining entries before filling the remaining
+rows. It is not simply the first or last 12 registrations; the complete visible
+subset has not been mapped to inventory IDs. This truncated shop list does not
+by itself indicate that extra registered records were lost.
+
+An instant delivery without the sky-look transition still left an old car in
+the world. The snapshot retained an additional tracked record for the current
+protagonist, but a tracker alone does not establish a live persistent entity.
+Accumulation after repeated deliveries and travel remains unverified. Cleanup
+is conditional on that investigation, rather than required merely because a
+previous vehicle remains nearby.
 
 Enabling test4 also removes a recognized test2/3 capacity override; failed
 migration attempts restore the preceding states. The toggle follows the new
@@ -196,9 +213,10 @@ Stopping the payload alone does not remove its existing script patches; the
 test above restarted GTA. A fresh backup of the manually saved test state was
 taken beforehand, separately from the original pre-mod backup.
 
-Planned follow-ups are a registration-preserving world-cleanup fallback when
-no garage destination is available, and explicit per-save opt-in with automatic
-reapplication. Neither is implemented. Per-save activation requires a verified
+Planned follow-ups are correcting the shop counter/list, investigating whether
+leftover cars accumulate and need a registration-preserving world-cleanup
+fallback, and explicit per-save opt-in with automatic reapplication. None is
+implemented. Per-save activation requires a verified
 loaded-save identity; a raw phone count, slot filename or modification time is
 not sufficient. Any required startup protection would still depend on the
 payload actually running, and must precede relevant save-load validation.
