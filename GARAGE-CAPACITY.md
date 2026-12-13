@@ -50,6 +50,14 @@ layout, script identity, build ID, code size and complete normalized function
 hash must match. Unrelated executable edits are compatible if these remain
 intact. This is not a claim of compatibility with later game versions.
 
+## Live results so far
+
+Test build 2 loaded successfully. Enabling and restoring the override both
+completed with successful byte verification and process resume. The player
+confirmed that the previously disabled Register option became available with
+the override enabled. Actual extra-car registration, phone delivery and save/load
+checks are still pending.
+
 ## Remaining live tests
 
 This is a test build, not a validated 40-car release. It has not yet demonstrated
