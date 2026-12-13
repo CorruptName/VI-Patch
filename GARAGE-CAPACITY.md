@@ -142,13 +142,20 @@ restore the original allowance and phone behavior, without deleting records.
 
 ## Validation still required
 
-A fresh-process test on December 13, 2026 loaded the separate extra-car save
-without VI-Patch. Read-only validation confirmed both script patches absent.
-All 14 baseline inventory vehicle IDs remained present and registered; none
-were added or missing. One vehicle's flags changed from 0x860 to 0x840 while
-its registration remained set. Phone delivery and writing/reloading a save
-without the mod are separate checks and remain pending. This result does not
-establish compatibility for every save or game build.
+A fresh-process test on December 13, 2026 loaded an extra-car save without
+VI-Patch. The player clarified that this was the 13-car save, not the save with
+the 14th car. They reported 13 cars available and the duplicate-assignment phone
+glitch as the only apparent issue. Delivery of the extra car is still pending
+explicit confirmation.
+
+Read-only validation confirmed both script patches absent. The pre-restart and
+post-load snapshots contain the same 14 inventory vehicle IDs, all marked
+registered; none were added or missing. This inventory count must not be
+equated with the phone count or used to claim a verified 14-car-save round trip.
+The difference has not been reconciled. One vehicle's flags changed from 0x860
+to 0x840 while its registration remained set. Writing/reloading a save without
+the mod is a separate pending check. These results do not establish compatibility
+for every save or game build.
 
 Stopping the payload alone does not remove its existing script patches; the
 test above restarted GTA. A fresh backup of the manually saved test state was
