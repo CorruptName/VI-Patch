@@ -17,12 +17,78 @@
 #define GM_HELP_BUF (GM_RVA+0xC00u)
 #define GM_TITLE_KEY 0x143738B1u
 #define GM_HELP_KEY 0xE435A209u
+#define GM_INTERACTIVE (GM_RVA+0x84u)
+#define GM_LOCK_CODE (GM_RVA+0xD00u)
+#define GM_ENABLE_SITE 0x52E95D0u
+#define GM_LOCK_SIZE 46u
 static void gm_u32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(i*8));}
 static void gm_u64(uint8_t *p,uint64_t v){gm_u32(p,(uint32_t)v);gm_u32(p+4,(uint32_t)(v>>32));}
 static void gm_copy(uint8_t *d,const uint8_t *s,size_t n){for(size_t i=0;i<n;i++)d[i]=s[i];}
 static int gm_checked_write(const struct gc_memory *m,uint64_t a,const void *v,size_t n){
     uint8_t check[512];if(n>sizeof check)return GC_UNSUPPORTED;
     if(m->write(m->ctx,a,v,n)||m->read(m->ctx,a,check,n)||!gc_equal(check,v,n))return GC_WRITE_ERROR;
+    return GC_OK;
+}
+/* The native refresh function computes row+38: 0=enabled, 1=disabled,
+ * 2=hidden. Row+39 is the UI's cached enabled value; leave it alone so the
+ * native change notifier publishes the transition. Row+3A is NOT enabled.
+ * Keep the native function for every row except our exact private binding. */
+static void gm_lock_bytes(uint64_t base,uint8_t code[GM_LOCK_SIZE],uint8_t hook[6]){
+    static const uint8_t body[GM_LOCK_SIZE]={
+        0x81,0x7F,0x1C,0,0,0,0,0x75,26,
+        0x48,0x81,0x7F,0x50,0,0,0,0,0x75,16,
+        0x80,0x3D,0,0,0,0,0,0x75,7,
+        0xC6,0x47,0x38,1,0xB0,1,0xC3,
+        0x55,0x48,0x89,0xE5,0x41,0x57,0xE9,0,0,0,0};
+    gm_copy(code,body,sizeof body);gm_u32(code+3,GM_TITLE_KEY);
+    gm_u32(code+13,(uint32_t)(base+GM_VALUE));
+    gm_u32(code+21,GM_INTERACTIVE-(GM_LOCK_CODE+26));
+    gm_u32(code+42,GM_ENABLE_SITE+6-(GM_LOCK_CODE+GM_LOCK_SIZE));
+    hook[0]=0xE9;gm_u32(hook+1,GM_LOCK_CODE-(GM_ENABLE_SITE+5));hook[5]=0x90;
+}
+static int gm_lock_install_stopped(const struct gc_memory *m){
+    static const uint8_t original[6]={0x55,0x48,0x89,0xE5,0x41,0x57};
+    uint8_t code[GM_LOCK_SIZE],hook[6],function[184],old_code[GM_LOCK_SIZE];
+    if(m->base!=0x400000u)return GC_UNSUPPORTED;
+    gm_lock_bytes(m->base,code,hook);
+    if(m->read(m->ctx,m->base+GM_ENABLE_SITE,function,sizeof function)||
+       m->read(m->ctx,m->base+GM_LOCK_CODE,old_code,sizeof old_code))return GC_READ_ERROR;
+    int installed=gc_equal(function,hook,6);
+    if(!installed&&!gc_equal(function,original,6))return GC_UNSUPPORTED;
+    gm_copy(function,original,6);
+    /* VI-Patch's existing Unlock hidden settings changes mov cl,2 to mov cl,0
+     * at 0x52E964A. Accept precisely that known operand, not arbitrary edits. */
+    if(function[0x7B]!=0&&function[0x7B]!=2)return GC_UNSUPPORTED;
+    function[0x7B]=2;
+    if(gc_hash(function,sizeof function)!=0x01945E60u)return GC_UNSUPPORTED;
+    if(installed)return gc_equal(code,old_code,sizeof code)?GC_OK:GC_UNSUPPORTED;
+    /* Allow a retry after an unpublished code write, but not another owner. */
+    if(!gc_equal(code,old_code,sizeof code))for(unsigned i=0;i<sizeof old_code;i++)if(old_code[i])return GC_UNSUPPORTED;
+    if(gm_checked_write(m,m->base+GM_LOCK_CODE,code,sizeof code))return GC_WRITE_ERROR;
+    if(gm_checked_write(m,m->base+GM_ENABLE_SITE,hook,sizeof hook))
+        return gm_checked_write(m,m->base+GM_ENABLE_SITE,original,sizeof original)?GC_ROLLBACK_ERROR:GC_WRITE_ERROR;
+    return GC_OK;
+}
+static int gm_row_state_stopped(const struct gc_memory *m,int enabled,int interactive){
+    uint32_t value=enabled!=0;uint8_t active=interactive!=0;
+    if(gm_checked_write(m,m->base+GM_VALUE,&value,4)||
+       gm_checked_write(m,m->base+GM_INTERACTIVE,&active,1))return GC_WRITE_ERROR;
+    uint64_t root=0,groups=0;uint32_t count=0;
+    if(m->read(m->ctx,m->base+0xE7C7218u,&root,8)||!gc_pointer(root)||
+       m->read(m->ctx,root+0x21C,&count,4)||count>64||
+       m->read(m->ctx,root+0x220,&groups,8)||!gc_pointer(groups))return GC_OK;
+    for(unsigned i=0;i<count;i++){
+        uint8_t group[32];if(m->read(m->ctx,groups+i*32,group,32))return GC_READ_ERROR;
+        uint32_t rows=gc_u32(group+4);uint64_t arr=gc_u64(group+8);
+        if(rows>128||!gc_pointer(arr))continue;
+        for(unsigned j=0;j<rows;j++){
+            uint64_t p=0;uint8_t row[0x70];
+            if(m->read(m->ctx,arr+j*8,&p,8)||!gc_pointer(p)||m->read(m->ctx,p,row,sizeof row))continue;
+            if(gc_u64(row)!=m->base+0xA0E0F00u||gc_u32(row+0x1C)!=GM_TITLE_KEY||gc_u64(row+0x50)!=m->base+GM_VALUE)continue;
+            uint8_t state=interactive?0:1;
+            if(gm_checked_write(m,p+0x38,&state,1))return GC_WRITE_ERROR;
+        }
+    }
     return GC_OK;
 }
 /* All native data/code publication occurs while the game is stopped. */

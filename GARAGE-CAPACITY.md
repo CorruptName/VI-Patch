@@ -5,7 +5,7 @@ registrations were followed by inconsistent assignment status. Test3 corrects
 the reported phone issue, but a replaced car can remain in the world. Preserve
 the pre-test save. Registration beyond 12 does not establish safe storage.
 
-Based on VI-Patch 1.9.5, commit `64766a7`. Test build 5 keeps the narrow 40-car
+Based on VI-Patch 1.9.5, commit `64766a7`. Test build 6b keeps the narrow 40-car
 registration check and phone assignment fix, adds a VI-Patch warning/status row,
 and corrects the shop's allowance display and list capacity. The physical
 garage-capacity getter remains original. No physical spaces or phone-list slots
@@ -13,7 +13,7 @@ are added. Earlier test results below are retained as history.
 
 ## Use
 
-Stop an existing VI-Patch payload before loading `vi-patch-garage-test5.elf`.
+Stop an existing VI-Patch payload before loading `vi-patch-garage-test6b.elf`.
 The existing Unlock hidden settings option must be enabled for the menu row.
 Open Settings > VI-PATCH > Experimental. Before activation, the row offers
 **Enable expanded registration (X/12)** and displays this description:
@@ -62,9 +62,30 @@ and strict per-slot isolation, remain unimplemented.
   and shop patches on, with the physical-capacity getter original.
 - Before/after inventory comparison retained all 14 IDs with no changes to the
   compared registration, owner, flags, property, slot or container fields.
-- Visual menu/shop verification and manual activation on an at-limit save are
-  still pending. Unregistered garaged cars and broader save layouts need further
+- The player confirmed the warning/status text and both shop pages: correct
+  allowance counter and the extra registered vehicle in the list. Test5's switch
+  could still be moved to Off visually; that did not disable the script patches,
+  and reopening the menu restored On.
+- Manual activation on an at-limit save is still pending. Unregistered garaged
+  cars and broader save layouts need further
   count validation; one matching save is not a universal count guarantee.
+
+## Test build 6b menu lock
+
+The native row's enabled/disabled state is separate from the flag used in test5.
+Test6b sets the owned row to disabled once activated, and a narrowly guarded native
+refresh hook preserves that state when Settings reconstructs the row. Other rows
+use the original function. The complete 184-byte native function must match the
+supported build before installing the hook, allowing only the exact one-byte
+change made by VI-Patch's existing Unlock hidden settings patch; unknown code
+is rejected.
+
+The row's UI notification caches are left to the game so state and value changes
+can reach the displayed control. This changes only the menu behavior; the three
+script patches and count filters are unchanged. Native visual/input verification
+on the console is pending. The clean payload build and all 126 isolated checks
+passed (92 script checks and 34 menu/count checks, including hook rollback,
+ownership checks and UI cache preservation).
 
 ## What is verified
 
@@ -285,7 +306,9 @@ node src/test_garage.mjs garage-tests.wasm /path/to/capacity-original.bin \
 
 clang --target=wasm32 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Werror -O2 \
   -Wl,--no-entry -Wl,--export-all src/garage_menu_test.c -o garage-menu-tests.wasm
-node src/test_garage_menu.mjs garage-menu-tests.wasm
+node src/test_garage_menu.mjs garage-menu-tests.wasm /path/to/menu-enable-original.bin
 ```
 
+The menu fixture is the owner's original 184-byte native row-state function at
+RVA `0x52E95D0`, FNV `0x01945E60`. Keep this extracted fixture local.
 Build the PS5 payload with the repository's existing SDK build instructions.

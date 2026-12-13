@@ -2,6 +2,9 @@
 #include "garage_count.h"
 static uint8_t owned[GM_SIZE],lookup[8+77*16],rows[24*8],record[80],descriptor[104],string_object[16];
 static uint8_t text_hook[7],rows_hook[7];
+static uint8_t enable_original[184],enable_function[184],root_pointer[8],root[0x228],groups[32],row_pointers[16],live_rows[2][0x70];
+uint8_t *menu_fixture(void){return enable_original;}
+uint8_t *menu_stub(void){static uint8_t stub[GM_LOCK_SIZE],hook[6];gm_lock_bytes(0x400000,stub,hook);return stub;}
 static int writes,fail_at,fail_reads;
 static const uint64_t BASE=0x400000;
 void *memcpy(void *d,const void *s,size_t n){gm_copy(d,s,n);return d;}
@@ -9,6 +12,12 @@ void *memset(void *d,int c,size_t n){uint8_t *p=d;for(size_t i=0;i<n;i++)p[i]=(u
 static uint8_t *mapped(uint64_t a,size_t n){
     a-=BASE;
     if(a>=GM_RVA&&a+n<=GM_RVA+GM_SIZE)return owned+(size_t)(a-GM_RVA);
+    if(a==GM_ENABLE_SITE&&n<=sizeof enable_function)return enable_function;
+    if(a==0xE7C7218&&n==8)return root_pointer;
+    if(a>=0x10000000&&a+n<=0x10000000+sizeof root)return root+(size_t)(a-0x10000000);
+    if(a==0x10001000&&n==32)return groups;
+    if(a>=0x10002000&&a+n<=0x10002010)return row_pointers+(size_t)(a-0x10002000);
+    for(unsigned i=0;i<2;i++)if(a>=0x10003000+i*0x100&&a+n<=0x10003000+i*0x100+0x70)return live_rows[i]+(size_t)(a-(0x10003000+i*0x100));
     if(a==0x8F6B880&&n==7)return text_hook;
     if(a==0x8F6B95A&&n==7)return rows_hook;
     if(a==0x9ECA400&&n==sizeof lookup)return lookup;
@@ -29,6 +38,16 @@ static void reset(void){
     for(unsigned i=0;i<23;i++)gm_u64(rows+i*8,BASE+0xE7C7500u+i*104);
     gm_u32(record+16,0x8B8B0024u);gm_u64(descriptor,BASE+0xE7C7518u);gm_u32(descriptor+0x44,0x10000);
     gm_u64(string_object,BASE+0x8F6B8CCu);writes=fail_at=fail_reads=0;
+    gm_copy(enable_function,enable_original,sizeof enable_function);
+    memset(root,0,sizeof root);memset(groups,0,sizeof groups);memset(live_rows,0,sizeof live_rows);
+    gm_u64(root_pointer,BASE+0x10000000);gm_u32(root+0x21C,1);gm_u64(root+0x220,BASE+0x10001000);
+    gm_u32(groups+4,2);gm_u64(groups+8,BASE+0x10002000);
+    for(unsigned i=0;i<2;i++){
+        gm_u64(row_pointers+i*8,BASE+0x10003000+i*0x100);
+        gm_u64(live_rows[i],BASE+0xA0E0F00);gm_u32(live_rows[i]+0x1C,GM_TITLE_KEY);
+        gm_u64(live_rows[i]+0x50,BASE+GM_VALUE+i*4);
+        live_rows[i][0x39]=1;live_rows[i][0x3A]=0;live_rows[i][0x68]=0;
+    }
 }
 #define CHECK(x) do{if(!(x))return __LINE__;}while(0)
 int run_menu_test(int id){
@@ -52,6 +71,21 @@ int run_menu_test(int id){
     case 16:CHECK(!gn_include(0xFBC312FD,0,0x6B5ED08C,0));CHECK(gn_include(0xFBC312FD,0,0x6B5ED08C,8)==1);break;
     case 17:CHECK(!gn_include(0xFDC63D86,0,0x6B5ED08C,8));CHECK(gn_include(0xFDC63D86,0,0x6B5ED08C,32)==1);break;
     case 18:CHECK(!gn_include(0x58AA0CBE,0,0x6B5ED08C,8));CHECK(gn_include(0x58AA0CBE,0,0x6B5ED08C,2)==1);break;
+    case 19:CHECK(!gm_lock_install_stopped(&m));writes=0;CHECK(!gm_lock_install_stopped(&m)&&!writes);break;
+    case 20:enable_function[20]^=1;CHECK(gm_lock_install_stopped(&m)==GC_UNSUPPORTED&&!writes);break;
+    case 21:enable_function[0]^=1;CHECK(gm_lock_install_stopped(&m)==GC_UNSUPPORTED&&!writes);break;
+    case 22:owned[0xD00]=1;CHECK(gm_lock_install_stopped(&m)==GC_UNSUPPORTED&&!writes);break;
+    case 23:CHECK(!gm_lock_install_stopped(&m));owned[0xD01]^=1;writes=0;CHECK(gm_lock_install_stopped(&m)==GC_UNSUPPORTED&&!writes);break;
+    case 24:fail_at=1;CHECK(gm_lock_install_stopped(&m)==GC_WRITE_ERROR);CHECK(gc_equal(enable_function,enable_original,184));break;
+    case 25:fail_at=2;CHECK(gm_lock_install_stopped(&m)==GC_WRITE_ERROR);CHECK(gc_equal(enable_function,enable_original,184));break;
+    case 26:CHECK(!gm_row_state_stopped(&m,1,0));CHECK(gc_u32(owned+0x80)==1&&!owned[0x84]);CHECK(live_rows[0][0x38]==1&&live_rows[1][0x38]==0);CHECK(live_rows[0][0x39]==1&&!live_rows[0][0x3A]&&!live_rows[0][0x68]);break;
+    case 27:CHECK(!gm_row_state_stopped(&m,1,0));CHECK(!gm_row_state_stopped(&m,0,1));CHECK(!live_rows[0][0x38]&&owned[0x84]==1&&!gc_u32(owned+0x80));break;
+    case 28:live_rows[0][0x1C]^=1;CHECK(!gm_row_state_stopped(&m,1,0));CHECK(!live_rows[0][0x38]&&!live_rows[1][0x38]);break;
+    case 29:live_rows[0][0]^=1;CHECK(!gm_row_state_stopped(&m,1,0));CHECK(!live_rows[0][0x38]);break;
+    case 30:memset(root_pointer,0,8);CHECK(!gm_row_state_stopped(&m,1,0));CHECK(gc_u32(owned+0x80)==1&&!owned[0x84]);break;
+    case 31:enable_function[0x7B]=0;CHECK(!gm_lock_install_stopped(&m));CHECK(enable_function[0x7B]==0);writes=0;CHECK(!gm_lock_install_stopped(&m)&&!writes);break;
+    case 32:enable_function[0x7B]=1;CHECK(gm_lock_install_stopped(&m)==GC_UNSUPPORTED&&!writes);break;
+    case 33:enable_function[0x7B]=0;enable_function[0x7A]^=1;CHECK(gm_lock_install_stopped(&m)==GC_UNSUPPORTED&&!writes);break;
     default:return -1;
     }return 0;
 }
