@@ -82,8 +82,12 @@ is rejected.
 
 The row's UI notification caches are left to the game so state and value changes
 can reach the displayed control. This changes only the menu behavior; the three
-script patches and count filters are unchanged. Native visual/input verification
-on the console is pending. The clean payload build and all 126 isolated checks
+script patches and count filters are unchanged. The player confirmed the control
+is locked after reopening Settings. Both PS5 screenshots show the grayed-out On
+switch and padlock, including when another row is selected; the locked row remains
+selectable and its save-backup warning is readable. A read-only inventory comparison
+retained the same 14 raw records and compared fields; the filtered count remains 13.
+The clean payload build and all 126 isolated checks
 passed (92 script checks and 34 menu/count checks, including hook rollback,
 ownership checks and UI cache preservation).
 
