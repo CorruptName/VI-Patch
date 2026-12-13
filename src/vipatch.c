@@ -52,7 +52,7 @@
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-garage-test6b"
+#define VERSION   "1.9.5-garage-test9"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -2828,15 +2828,18 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
             if (c != g_cave) lg(c ? "FOV: view cave present, following " FOVCFG : "FOV: view cave not present, nothing is written");
             g_cave = c;
         }
+        garage_save_fast(); /* Also run when the outer pass exhausts its time budget. */
         own_tick();
         fov_tick();
         garage_tick();
+        garage_save_fast();
         int alive = 1;
         int64_t fast_at = now_ms() + 250, cf_at = 0;
         for (int64_t wait; (wait = t0 + 1000 - now_ms()) > 0;) {   /* pad every 50 ms, Color filter every 100 ms, rc_fast every 250 ms */
             usleep((useconds_t)(wait < 50 ? wait : 50) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             rc_pad();
+            garage_save_fast();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
             if (now_ms() >= cf_at) { cf_at = now_ms() + 100; cf_tick(); }
@@ -2866,6 +2869,8 @@ static uint64_t patch_game(pid_t pid, int n) {
     for (int i = 0; i < 1000 && !(g_cr3 = proc_cr3(pid)); i++) usleep(10000);
     lg("GTA pid %d base 0x%llx cr3 %llx", pid, (unsigned long long)base, (unsigned long long)g_cr3);
     if (!base || !g_cr3) { notify("could not reach the game"); return 0; }
+    g_pid=pid;g_base=base;
+    int garage_started=garage_bootstrap();
     /* own memory block: made later by own_tick, always (Gyro aim can be switched on live from its row, Color filter's
        own presets use it); patches that live in it are applied then */
     g_own = 0; g_own_pending = 1;
@@ -2874,6 +2879,7 @@ static uint64_t patch_game(pid_t pid, int n) {
     int st[48];
     /* wait until the code is loaded: every group either original or already patched (max 60 s) */
     for (int t = 0; t < 3000; t++) {
+        if(!garage_started)garage_started=garage_bootstrap();
         int ready = 1;
         for (int i = 0; i < n; i++) { if (!g_on[i] || (in_own(&GROUPS[i]) && !g_own)) continue; st[i] = group_state(base, &GROUPS[i]); if (st[i] == S_FAIL || st[i] == S_MIXED) ready = 0; }
         if (ready) break;

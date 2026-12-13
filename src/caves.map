@@ -97,3 +97,13 @@ own    | 0xE802800 | 0xE802C00   | Custom radio           |          | radiomult
 own    | 0xE802C00 | 0xE802C80   | Custom radio           |          | station bitmap RIBM (1024 sound ids get our music: folder stations, live label hop; ri.c v2)
 own    | 0xE802D00 | 0xE802F40   | Custom radio           |          | iconpick v2 (runs/iconhold): code 0x73 B, data +0x80, 16 entries {grc, img, uitex} at +0xC0
 own    | 0xE803000 | 0xE803040   | Dismemberment          |          | gDM cave asm/gore_dm_own.asm 54 B + DM_CH float at 0xE803038 (dm_tick)
+# Expanded registration: early observers must exist before Continue can load.
+text | 0x8F6A200 | 0x8F6A220 | Garage registration | | save-memory API entry stubs
+text | 0x8F6B3C0 | 0x8F6B440 | Garage registration | | native load observer
+text | 0x8F6B440 | 0x8F6B700 | Garage registration | | autosave buffer observer
+text | 0x8F6AD20 | 0x8F6AE00 | Garage registration | | SHA-256 update
+text | 0x8F6A940 | 0x8F6AB60 | Garage registration | | SHA-256 final
+text | 0x8F6B9A0 | 0x8F6BC00 | Garage registration | | SHA-256 compression
+bss  | 0xE7C5700 | 0xE7C5780 | Garage registration | | native load event
+bss  | 0xE7C5800 | 0xE7C5B00 | Garage registration | | autosave events and SHA constants
+own  | 0xE810000 | 0xE812000 | Garage registration | | warning/status menu and owned-row lock
