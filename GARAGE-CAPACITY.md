@@ -54,15 +54,17 @@ intact. This is not a claim of compatibility with later game versions.
 
 Test build 2 loaded successfully. Enabling and restoring the override both
 completed with successful byte verification and process resume. The player
-confirmed that the previously disabled Register option became available with
-the override enabled. Actual extra-car registration, phone delivery and save/load
-checks are still pending.
+confirmed that On makes Register available and Off restores the 12-car
+restriction. On December 13, 2026, the player reported registering an additional
+car using a separate save and seeing 13 cars in the phone list. This confirms
+registration beyond 12 and phone-list visibility. Delivery and persistence after
+reloading the test save remain unverified.
 
 ## Remaining live tests
 
-This is a test build, not a validated 40-car release. It has not yet demonstrated
-successful registration above the normal allowance or preservation across a
-save/load cycle. Forty is the requested override target. Save Garage reports a
+This is a test build, not a validated 40-car release. Registration and phone-list
+visibility have been demonstrated at 13 cars; delivery and preservation across a
+save/load cycle still need testing. Forty is the requested override target. Save Garage reports a
 40-entry phone-list limit, but that is a different count and is not independently
 confirmed here. The registration count excludes certain records, so this
 override does not enforce a 40-entry phone total.
