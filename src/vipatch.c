@@ -45,13 +45,14 @@
 #include "garage_capacity.h"
 #include "phone_assignment.h"
 #include "registration_limit.h"
+#include "garage_menu.h"
 #ifdef PRIVATE
 #include "patches_private.h"
 #else
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-garage-test4"
+#define VERSION   "1.9.5-garage-test5"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -221,6 +222,15 @@ static int group_state(uint64_t base, const struct pgroup *g) {
         const struct pline *l = &g->l[i];
         hexb(l->orig, o, sizeof o); hexb(l->new_, nw, sizeof nw);
         if (phys_rw(base + l->rva, cur, l->n, 0)) return S_FAIL;
+        /* The garage menu extends these two VI-Patch table references. Accept
+         * only our exact displacement and owned block signature on reattach. */
+        if(g->l==g_names&&(l->rva==0x8F6B880u||l->rva==0x8F6B954u)){
+            unsigned off=l->rva==0x8F6B880u?3:9;
+            uint32_t want=l->rva==0x8F6B880u?GM_TEXT-(0x8F6B880u+7):GM_ROWS-(0x8F6B95Au+7);
+            uint32_t magic[2]={0};
+            if(gc_u32(cur+off)==want&&!phys_rw(base+GM_RVA,magic,sizeof magic,0)&&magic[0]==GM_MAGIC&&magic[1]==GM_SIZE)
+                memcpy(cur+off,nw+off,4);
+        }
         if (!memcmp(cur, o, l->n)) orig++;
         else if (!memcmp(cur, nw, l->n)) done++;
     }
@@ -2730,10 +2740,8 @@ static void cf_tick(void) {
     else if (ev == CF_EV_ERR) { if (!g_cf_err) lg("Color filter: override slot not readable / writable"); g_cf_err = 1; }
     else g_cf_err = 0;
 }
-/* Experimental garage toggle: hold both stick buttons for one second in the
- * pause menu. No automatic application on launch, no settings/save edits.
- * The slow-motion flag is deliberately not used as the pause condition.
- */
+/* Garage service: native VI-Patch warning/status row and over-limit
+ * save detection. No hotkey or public disable action. */
 static int gc_read_game(void *ctx, uint64_t a, void *p, size_t n) {
     (void)ctx; return kernel_proc_copyout(g_pid, (intptr_t)a, p, n);
 }
@@ -2750,58 +2758,7 @@ static int gc_process_state(void) {
         data.info.ki_structsize < (int)sizeof data.info || (size_t)data.info.ki_structsize > n || data.info.ki_pid != g_pid) return -1;
     return data.info.ki_stat;
 }
-static void garage_toggle(void) {
-    struct gc_memory m = {NULL, gc_read_game, gc_write_game, g_base};
-    struct gc_target target = {0};
-    struct gp_target phone = {0};
-    struct gr_target registration = {0};
-    uint8_t paused = 0;
-    int state = gc_process_state();
-    if (state < 0 || state == 4 || find_gta() != g_pid) {
-        lg("Garage: process check refused state=%d", state); notify("Garage: process state unavailable; unchanged"); return;
-    }
-    if (rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) || !paused) {
-        notify("Garage: open the pause menu before toggling"); return;
-    }
-    int result = gr_find(&m, &registration);
-    if (result) { lg("Garage: target refused (%d)", result); notify("Garage: script unavailable or unsupported (%d)", result); return; }
-    int want = !registration.on;
-    if (kill(g_pid, SIGSTOP)) { notify("Garage: could not suspend game; unchanged"); return; }
-    int stopped = 0;
-    for (int i = 0; i < 50; i++) {
-        if (gc_process_state() == 4) { stopped = 1; break; }
-        usleep(2000);
-    }
-    /* Recheck pause and rediscover the program while stopped: never retain
-     * an address across script unload/reload or trust an earlier byte check. */
-    result = GC_READ_ERROR;
-    if (stopped && !rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) && paused)
-        result = registration_bundle_set_stopped(&m, want, &target, &registration, &phone);
-    int resumed = kill(g_pid, SIGCONT);
-    lg("Garage: want=%d result=%d stopped=%d resume=%d program=%llx code=%llx", want, result, stopped, resumed,
-       (unsigned long long)target.program, (unsigned long long)target.code);
-    lg("Garage phone: on=%d program=%llx code=%llx", phone.on,(unsigned long long)phone.program,(unsigned long long)phone.code);
-    lg("Garage registration: on=%d legacy_capacity=%d program=%llx code=%llx", registration.on,target.on,
-       (unsigned long long)registration.program,(unsigned long long)registration.code);
-    if (resumed) { notify("Garage: resume failed; restart the game"); return; }
-    if (!result) notify(want ? "Garage: registration limit 40 + phone fix (test 4)" : "Garage: original registration and phone behavior restored");
-    else if (result == GC_ROLLBACK_ERROR) notify("Garage: restore verification failed; restart the game");
-    else notify("Garage: toggle failed (%d); see payload.log", result);
-}
-static void garage_pad(void) {
-    static pid_t last_pid;
-    static uint64_t last_base;
-    static int64_t since;
-    static int latched;
-    uint32_t held = 0; uint8_t paused = 0;
-    if (last_pid != g_pid || last_base != g_base) { last_pid = g_pid; last_base = g_base; since = 0; latched = 0; }
-    if (!g_game || rc_rd(g_base + PAD0_HELD, &held, 4) || rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) ||
-        !paused || held != 0x600u) { since = 0; latched = 0; return; }
-    if (latched) return;
-    int64_t now = now_ms();
-    if (!since) { since = now; return; }
-    if (now - since >= 1000) { latched = 1; garage_toggle(); }
-}
+#include "garage_runtime.h"
 static void rows_tick(void) {
     vip_rows_tick(code_is(0x151bf25u, "e9d6e4a407cccc"));   /* Weather fix 3.3 site in place */
     tog_tick();
@@ -2873,13 +2830,13 @@ static void game_loop(pid_t pid, uint64_t base, const struct pgroup *fovg) {
         }
         own_tick();
         fov_tick();
+        garage_tick();
         int alive = 1;
         int64_t fast_at = now_ms() + 250, cf_at = 0;
         for (int64_t wait; (wait = t0 + 1000 - now_ms()) > 0;) {   /* pad every 50 ms, Color filter every 100 ms, rc_fast every 250 ms */
             usleep((useconds_t)(wait < 50 ? wait : 50) * 1000);
             if (proc_cr3(g_pid) != g_cr3) { alive = 0; break; }   /* game gone: never walk its freed page tables */
             rc_pad();
-            garage_pad();
             if (g_game && g_rc_state == 2 && g_ri == 1) ri_label();   /* new song text within 50 ms (was 250 ms) */
             lv_tick();
             if (now_ms() >= cf_at) { cf_at = now_ms() + 100; cf_tick(); }

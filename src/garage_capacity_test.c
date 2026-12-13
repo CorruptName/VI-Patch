@@ -3,6 +3,8 @@
 #include "garage_capacity.h"
 #include "phone_assignment.h"
 #include "registration_limit.h"
+#include "garage_shop.h"
+static uint8_t shop_fixture[3506],shop_builder[560],shop_list[2946];
 static uint8_t registration_fixture[GR_FUNCTION_SIZE],registration_code[GR_FUNCTION_SIZE],registration_header[256];
 static const uint64_t REG_PROGRAM=0x800000,REG_CODE=0x900000;
 static int fail_read_after_at;
@@ -30,12 +32,19 @@ static int read_mock(void *ctx,uint64_t a,void *out,size_t n){
     if(!mapped(a,out,n,PHONE_PROGRAM,phone_header,sizeof phone_header))return 0;
     if(!mapped(a,out,n,REG_PROGRAM,registration_header,sizeof registration_header))return 0;
     if(!mapped(a,out,n,REG_CODE+GR_FUNCTION_OFFSET,registration_code,sizeof registration_code))return 0;
+    if(!mapped(a,out,n,REG_CODE+gs_functions[0],shop_builder,sizeof shop_builder))return 0;
+    if(!mapped(a,out,n,REG_CODE+gs_functions[1],shop_list,sizeof shop_list))return 0;
     if(!mapped(a,out,n,PHONE_CODE+0x1A341D,phone_badge,sizeof phone_badge))return 0;
     if(!mapped(a,out,n,PHONE_CODE+0x28A5F8,phone_list,sizeof phone_list))return 0;
     return mapped(a,out,n,CODE+GC_FUNCTION_OFFSET,code,sizeof code);
 }
 static int write_mock(void *ctx,uint64_t a,const void *src,size_t n){
     (void)ctx;writes++;
+    for(unsigned i=0;i<2;i++)if(a==REG_CODE+gs_offsets[i]&&n==9){
+        uint8_t *p=(i?shop_list:shop_builder)+gs_offsets[i]-gs_functions[i];
+        if(fail_write==2||writes==fail_at){memcpy(p,src,4);return -1;}
+        memcpy(p,src,9);return 0;
+    }
     for(unsigned i=0;i<2;i++)if(a==REG_CODE+gr_offsets[i]&&n==3){
         uint8_t *p=registration_code+gr_offsets[i]-GR_FUNCTION_OFFSET;
         if(fail_write==2||writes==fail_at){memcpy(p,src,2);return -1;}
@@ -53,6 +62,7 @@ static int write_mock(void *ctx,uint64_t a,const void *src,size_t n){
 uint8_t *fixture_address(void){return fixture;}
 uint8_t *phone_fixture_address(void){return phone_fixture;}
 uint8_t *registration_fixture_address(void){return registration_fixture;}
+uint8_t *shop_fixture_address(void){return shop_fixture;}
 static void reset(void){
     memcpy(code,fixture,sizeof code);memcpy(store,"ScriptStore",11);
     memset(header,0,sizeof header);memset(pool,0,sizeof pool);
@@ -65,12 +75,14 @@ static void reset(void){
     memcpy(registration_code,registration_fixture,sizeof registration_code);memset(registration_header,0,sizeof registration_header);
     put32(registration_header+0x10,GR_PROGRAM_HASH);put32(registration_header+0x18,111);put32(registration_header+0x1c,GC_BUILD_ID);
     put64(registration_header+0xe8,REG_CODE);put32(registration_header+0xf8,GR_CODE_SIZE);fail_read_after_at=0;
+    memcpy(shop_builder,shop_fixture,560);memcpy(shop_list,shop_fixture+560,2946);
 }
 #define CHECK(x) do {if(!(x))return __LINE__;}while(0)
 int run_test(int which){
     reset();struct gc_memory m={0,read_mock,write_mock,0};struct gc_target t={0};int on=-1;
     struct gp_target phone={0};
     struct gr_target registration={0};
+    struct gs_target shop={0};
     if(which>=20){put32(pool_head+12,2);put64(pool+56,PHONE_PROGRAM);}
     if(which>=41){put32(pool_head+12,3);put64(pool+112,REG_PROGRAM);}
     switch(which){
@@ -139,6 +151,23 @@ int run_test(int which){
     case 67: put64(pool+112,0);CHECK(registration_bundle_set_stopped(&m,1,&t,&registration,&phone)==GC_NOT_LOADED&&writes==0);break;
     case 68: code[2]^=1;CHECK(registration_bundle_set_stopped(&m,1,&t,&registration,&phone)==GC_UNSUPPORTED&&writes==0);break;
     case 69: fail_read=1;CHECK(registration_bundle_set_stopped(&m,1,&t,&registration,&phone)==GC_READ_ERROR&&writes==0);break;
+    case 70: CHECK(gs_find(&m,&shop)==GC_OK&&!shop.on);break;
+    case 71: CHECK(gs_set_stopped(&m,1,&shop)==GC_OK&&shop.on&&writes==2);CHECK(gs_find(&m,&shop)==GC_OK&&shop.on);break;
+    case 72: CHECK(gs_set_stopped(&m,1,&shop)==GC_OK);CHECK(gs_set_stopped(&m,0,&shop)==GC_OK);CHECK(gc_equal(shop_builder,shop_fixture,560)&&gc_equal(shop_list,shop_fixture+560,2946));break;
+    case 73: shop_builder[0]^=1;CHECK(gs_set_stopped(&m,1,&shop)==GC_UNSUPPORTED&&!writes);break;
+    case 74: shop_list[2945]^=1;CHECK(gs_set_stopped(&m,1,&shop)==GC_UNSUPPORTED&&!writes);break;
+    case 75: memcpy(shop_builder+gs_offsets[0]-gs_functions[0],gs_after,9);CHECK(gs_set_stopped(&m,1,&shop)==GC_UNSUPPORTED&&!writes);break;
+    case 76: case 77: fail_at=which-75;CHECK(gs_set_stopped(&m,1,&shop)==GC_WRITE_ERROR);CHECK(gs_find(&m,&shop)==GC_OK&&!shop.on);break;
+    case 78: fail_read_after_at=1;CHECK(gs_set_stopped(&m,1,&shop)==GC_WRITE_ERROR);CHECK(gs_find(&m,&shop)==GC_OK&&!shop.on);break;
+    case 79: fail_write=2;CHECK(gs_set_stopped(&m,1,&shop)==GC_ROLLBACK_ERROR);break;
+    case 80: CHECK(garage_full_set_stopped(&m,1,&t,&registration,&phone,&shop)==GC_OK&&shop.on&&registration.on&&phone.on&&!t.on);CHECK(garage_full_set_stopped(&m,0,&t,&registration,&phone,&shop)==GC_OK&&!shop.on&&!registration.on&&!phone.on);break;
+    case 81: phone_list[0]^=1;CHECK(garage_full_set_stopped(&m,1,&t,&registration,&phone,&shop)==GC_UNSUPPORTED&&!writes);break;
+    case 82: case 83: case 84: case 85: case 86: case 87: case 88:
+        fail_at=which-81;CHECK(garage_full_set_stopped(&m,1,&t,&registration,&phone,&shop)==GC_WRITE_ERROR);
+        CHECK(gs_find(&m,&shop)==GC_OK&&!shop.on);CHECK(gr_find(&m,&registration)==GC_OK&&!registration.on);CHECK(gp_find(&m,&phone)==GC_OK&&!phone.on);break;
+    case 89: CHECK(garage_full_set_stopped(&m,1,&t,&registration,&phone,&shop)==GC_OK);writes=0;CHECK(garage_full_set_stopped(&m,1,&t,&registration,&phone,&shop)==GC_OK&&!writes);break;
+    case 90: CHECK(garage_full_set_stopped(&m,2,&t,&registration,&phone,&shop)==GC_UNSUPPORTED&&!writes);break;
+    case 91: memcpy(code+3,gc_override,8);CHECK(garage_full_set_stopped(&m,1,&t,&registration,&phone,&shop)==GC_OK&&!t.on&&shop.on);break;
     default:return -1;
     }return 0;
 }
