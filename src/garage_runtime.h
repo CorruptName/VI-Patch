@@ -63,27 +63,8 @@ done:
 static int garage_row_stopped(const struct gc_memory *m,const char *title,int enabled,int interactive){
     uint8_t text[160]={0};size_t n=strlen(title);if(n>=sizeof text)return GC_UNSUPPORTED;
     memcpy(text,title,n);
-    uint32_t value=enabled!=0;uint8_t flags=interactive?1:5;
-    if(gm_checked_write(m,m->base+GM_TITLE_BUF,text,sizeof text)||
-       gm_checked_write(m,m->base+GM_VALUE,&value,4)||
-       gm_checked_write(m,m->base+GM_DESCRIPTOR+0x46,&flags,1))return GC_WRITE_ERROR;
-    uint64_t root=0,groups=0;uint32_t count=0;
-    if(m->read(m->ctx,m->base+0xE7C7218u,&root,8)||!gc_pointer(root)||
-       m->read(m->ctx,root+0x21C,&count,4)||count>64||
-       m->read(m->ctx,root+0x220,&groups,8)||!gc_pointer(groups))return GC_OK;
-    for(unsigned i=0;i<count;i++){
-        uint8_t group[32];if(m->read(m->ctx,groups+i*32,group,32))return GC_READ_ERROR;
-        uint32_t rows=gc_u32(group+4);uint64_t arr=gc_u64(group+8);
-        if(rows>128||!gc_pointer(arr))continue;
-        for(unsigned j=0;j<rows;j++){
-            uint64_t p=0;uint8_t row[0x70];
-            if(m->read(m->ctx,arr+j*8,&p,8)||!gc_pointer(p)||m->read(m->ctx,p,row,sizeof row))continue;
-            if(gc_u64(row)!=m->base+0xA0E0F00u||gc_u32(row+0x1C)!=GM_TITLE_KEY||gc_u64(row+0x50)!=m->base+GM_VALUE)continue;
-            uint8_t on=(uint8_t)value,active=interactive!=0;
-            if(gm_checked_write(m,p+0x68,&on,1)||gm_checked_write(m,p+0x3A,&active,1))return GC_WRITE_ERROR;
-        }
-    }
-    return GC_OK;
+    if(gm_checked_write(m,m->base+GM_TITLE_BUF,text,sizeof text))return GC_WRITE_ERROR;
+    return gm_row_state_stopped(m,enabled,interactive);
 }
 static void garage_tick(void){
     if(!g_game)return;
@@ -106,7 +87,8 @@ static void garage_tick(void){
     int paused=garage_pause();
     if(!g_garage_menu&&g_own&&vireq_here()&&paused){
         if(!garage_stop()){
-            int r=gm_install_stopped(&ui),resume=kill(g_pid,SIGCONT);
+            int r=gm_install_stopped(&ui);if(!r)r=gm_lock_install_stopped(&ui);
+            int resume=kill(g_pid,SIGCONT);
             lg("Garage menu: install=%d resume=%d",r,resume);
             if(!r&&!resume)g_garage_menu=1;
             else {if(!g_garage_noted)notify("Garage menu unavailable (%d); unchanged",r);g_garage_noted=1;return;}
