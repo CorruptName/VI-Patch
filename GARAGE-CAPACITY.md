@@ -1,9 +1,9 @@
 # Experimental registration allowance toggle
 
-**Known regression: do not use this prototype for normal play.** Extra
-registrations were followed by multiple assigned cars for one protagonist and
-inconsistent phone status. Preserve the pre-test save. Registration beyond 12
-does not establish safe storage.
+**Experimental: storage and save compatibility testing is ongoing.** Extra
+registrations were followed by inconsistent assignment status. Test3 corrects
+the reported phone issue, but a replaced car can remain in the world. Preserve
+the pre-test save. Registration beyond 12 does not establish safe storage.
 
 Based on VI-Patch 1.9.5, commit `64766a7`. This prototype overrides the
 story vehicle manager's allowance getter with 40. Pay 'n' Spray uses this
@@ -141,6 +141,25 @@ protagonist's assignment remains correct, and delivery still works. Off should
 restore the original allowance and phone behavior, without deleting records.
 
 ## Validation still required
+
+A fresh-process test on December 13, 2026 loaded the separate extra-car save
+without VI-Patch. Read-only validation confirmed both script patches absent.
+All 14 baseline inventory vehicle IDs remained present and registered; none
+were added or missing. One vehicle's flags changed from 0x860 to 0x840 while
+its registration remained set. Phone delivery and writing/reloading a save
+without the mod are separate checks and remain pending. This result does not
+establish compatibility for every save or game build.
+
+Stopping the payload alone does not remove its existing script patches; the
+test above restarted GTA. A fresh backup of the manually saved test state was
+taken beforehand, separately from the original pre-mod backup.
+
+Planned follow-ups are a registration-preserving world-cleanup fallback when
+no garage destination is available, and explicit per-save opt-in with automatic
+reapplication. Neither is implemented. Per-save activation requires a verified
+loaded-save identity; a raw phone count, slot filename or modification time is
+not sufficient. Any required startup protection would still depend on the
+payload actually running, and must precede relevant save-load validation.
 
 This is not a validated 40-car release. Forty is the requested override target.
 Save Garage reports a 40-entry phone-list limit, but that is a different count
