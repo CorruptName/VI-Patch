@@ -44,13 +44,14 @@
 #include "colorfilter.h"   /* before patches.h: Color filter types (PR #105, SoftCastleCode) */
 #include "garage_capacity.h"
 #include "phone_assignment.h"
+#include "registration_limit.h"
 #ifdef PRIVATE
 #include "patches_private.h"
 #else
 #include "patches.h"
 #endif
 
-#define VERSION   "1.9.5-garage-test3"
+#define VERSION   "1.9.5-garage-test4"
 #define DIR_      "/data/vi-patch"
 #define TITLE     "PPSA38500"
 #define LOCK_PORT 47991
@@ -2753,6 +2754,7 @@ static void garage_toggle(void) {
     struct gc_memory m = {NULL, gc_read_game, gc_write_game, g_base};
     struct gc_target target = {0};
     struct gp_target phone = {0};
+    struct gr_target registration = {0};
     uint8_t paused = 0;
     int state = gc_process_state();
     if (state < 0 || state == 4 || find_gta() != g_pid) {
@@ -2761,9 +2763,9 @@ static void garage_toggle(void) {
     if (rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) || !paused) {
         notify("Garage: open the pause menu before toggling"); return;
     }
-    int result = gc_find(&m, &target);
+    int result = gr_find(&m, &registration);
     if (result) { lg("Garage: target refused (%d)", result); notify("Garage: script unavailable or unsupported (%d)", result); return; }
-    int want = !target.on;
+    int want = !registration.on;
     if (kill(g_pid, SIGSTOP)) { notify("Garage: could not suspend game; unchanged"); return; }
     int stopped = 0;
     for (int i = 0; i < 50; i++) {
@@ -2774,13 +2776,15 @@ static void garage_toggle(void) {
      * an address across script unload/reload or trust an earlier byte check. */
     result = GC_READ_ERROR;
     if (stopped && !rc_rd(g_base + RVA_TIMEFLAGS + 1, &paused, 1) && paused)
-        result = garage_bundle_set_stopped(&m, want, &target, &phone);
+        result = registration_bundle_set_stopped(&m, want, &target, &registration, &phone);
     int resumed = kill(g_pid, SIGCONT);
     lg("Garage: want=%d result=%d stopped=%d resume=%d program=%llx code=%llx", want, result, stopped, resumed,
        (unsigned long long)target.program, (unsigned long long)target.code);
     lg("Garage phone: on=%d program=%llx code=%llx", phone.on,(unsigned long long)phone.program,(unsigned long long)phone.code);
+    lg("Garage registration: on=%d legacy_capacity=%d program=%llx code=%llx", registration.on,target.on,
+       (unsigned long long)registration.program,(unsigned long long)registration.code);
     if (resumed) { notify("Garage: resume failed; restart the game"); return; }
-    if (!result) notify(want ? "Garage: allowance 40 + phone assignment fix (test 3)" : "Garage: original allowance and phone behavior restored");
+    if (!result) notify(want ? "Garage: registration limit 40 + phone fix (test 4)" : "Garage: original registration and phone behavior restored");
     else if (result == GC_ROLLBACK_ERROR) notify("Garage: restore verification failed; restart the game");
     else notify("Garage: toggle failed (%d); see payload.log", result);
 }

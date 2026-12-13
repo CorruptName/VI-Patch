@@ -5,31 +5,34 @@ registrations were followed by inconsistent assignment status. Test3 corrects
 the reported phone issue, but a replaced car can remain in the world. Preserve
 the pre-test save. Registration beyond 12 does not establish safe storage.
 
-Based on VI-Patch 1.9.5, commit `64766a7`. This prototype overrides the
-story vehicle manager's allowance getter with 40. Pay 'n' Spray uses this
-getter, but so do other vehicle-management paths. It does not add physical
-garage spaces or enlarge the phone list. The new feature does not activate
-automatically on launch.
+Based on VI-Patch 1.9.5, commit `64766a7`. Test build 4 changes the registration
+eligibility check to compare against 40 and keeps the phone assignment fix.
+It leaves the story manager's garage-capacity calculation unchanged. Earlier
+builds overrode that shared calculation, which other vehicle-management paths
+also use. No physical spaces or phone-list slots are added, and the feature
+does not activate automatically on launch.
 
 ## Use
 
-Load `vi-patch-garage-test3.elf` in place of the regular VI-Patch payload.
+Load `vi-patch-garage-test4.elf` in place of the regular VI-Patch payload.
 Open the pause menu and hold **L3 + R3** (both stick buttons, no other buttons)
 for one second. Release both before toggling again. A notification reports
-whether allowance 40 plus the phone assignment correction were enabled, or
+whether registration limit 40 plus the phone assignment correction were enabled, or
 both original behaviors were restored. Close and reopen the shop and phone
 menus after toggling. Stop an existing VI-Patch payload before replacing it.
 
 The toggle is deliberately limited to the pause menu. The payload briefly
-suspends the process, verifies that suspension completed, rechecks the script,
-writes eight allowance bytes and three phone-script bytes and reads them back,
-then resumes the process. Both targets are validated before writing. If a write
+suspends the process, verifies that suspension completed, rechecks the scripts,
+writes two three-byte registration instructions and three phone-script bytes,
+reads them back, then resumes the process. A recognized eight-byte capacity
+override from test2/3 is restored to original code during migration. All three
+targets are validated before writing. If a write
 fails, it attempts to restore the previous state. An unfamiliar script is
 left alone. Status and errors go to `/data/vi-patch/payload.log`.
 
 The setting is not persisted. A fresh game process starts with its original
 scripts. Restarting only the payload does not clear an override already in
-game memory; the next toggle detects its actual state. Test build 3 has no
+game memory; the next toggle detects its actual state. Test build 4 has no
 automatic reapplication mechanism. The player corrected their initial report:
 reapplying the patch after loading the save was not necessary in that test.
 
@@ -51,10 +54,11 @@ reapplying the patch after loading the save was not necessary in that test.
   returned a 1096-byte process record while the SDK structure is 1088 bytes.
   Test build 2 uses a bounded 2048-byte buffer; a read-only console probe
   confirmed successful process-state reads. No garage write occurred in test 1.
-- The payload builds with LLVM 18.1.8 and PS5 Payload SDK 0.50. Forty-one isolated
+- The payload builds with LLVM 18.1.8 and PS5 Payload SDK 0.50. Seventy isolated
   tests cover both targets and their combined toggle: discovery, changed code/
   build rejection, enable/restore, repeated requests, stale/duplicate pointers,
-  read failure, mixed phone-patch rejection and partial-write rollback.
+  read failure, mixed-patch rejection, partial-write rollback and migration
+  from the legacy capacity override to the narrower registration check.
 
 The script pool is discovered through build-specific executable RVAs; the pool
 layout, script identity, build ID, code size and complete normalized function
@@ -140,22 +144,53 @@ character's badge, the previous car is in Garage without that badge, the other
 protagonist's assignment remains correct, and delivery still works. Off should
 restore the original allowance and phone behavior, without deleting records.
 
-## Validation still required
+## Test build 4: registration-only limit
+
+The first unpatched delivery test stored the previous car successfully. Test4
+therefore tests a narrower allowance change before adding any despawn fallback.
+It changes only the limit operand in the registration eligibility comparison
+and the matching limit in its error text. All other eligibility checks remain.
+
+- Shared program `0x08D17348`, build `0xEADBCE67`, code size `0x9D2547`.
+- Function `0x272BE3`, 845 bytes, normalized FNV-1a `0xA7A0B94B`.
+- Code offsets `0x272EA4` and `0x272EDB`: `89 82 4D` -> `B9 3E 4D`.
+- Independent decoding confirms exactly two changes from loading the supplied
+  allowance to pushing 40. Instruction lengths and all branch targets remain.
+- Live read-only preflight matched registration, phone and original capacity
+  code. Seventy isolated tests passed. In-game registration/storage behavior
+  with test4 is not yet verified.
+
+Enabling test4 also removes a recognized test2/3 capacity override; failed
+migration attempts restore the preceding states. The toggle follows the new
+registration patch's actual state. No custom world cleanup, animation forcing,
+save edits, or automatic per-save enablement is included.
+
+The player observed that a brief sky-look/loading transition sometimes precedes
+delivery, while other deliveries appear when the phone closes. They associate
+the leftover vehicle with the latter path. This remains a user-observed lead;
+forcing that transition is not implemented or an established cleanup fix.
+
+## Save compatibility and remaining validation
 
 A fresh-process test on December 13, 2026 loaded an extra-car save without
 VI-Patch. The player clarified that this was the 13-car save, not the save with
 the 14th car. They reported 13 cars available and the duplicate-assignment phone
-glitch as the only apparent issue. Delivery of the extra car is still pending
-explicit confirmation.
+glitch as the only apparent issue. They subsequently confirmed successful car
+delivery without leaving an ungaraged car behind, and saved into another slot.
 
 Read-only validation confirmed both script patches absent. The pre-restart and
 post-load snapshots contain the same 14 inventory vehicle IDs, all marked
 registered; none were added or missing. This inventory count must not be
 equated with the phone count or used to claim a verified 14-car-save round trip.
 The difference has not been reconciled. One vehicle's flags changed from 0x860
-to 0x840 while its registration remained set. Writing/reloading a save without
-the mod is a separate pending check. These results do not establish compatibility
-for every save or game build.
+to 0x840 while its registration remained set.
+
+The newly written unpatched save was then loaded after another full game
+restart. Both patches remained absent, and all 14 inventory records matched
+the post-delivery/pre-restart snapshot in ID, registration, owner, flags,
+property, slot and container. There was one tracked car per protagonist.
+This supports preservation through an unpatched save/reload for this test;
+it does not establish compatibility for every save or game build.
 
 Stopping the payload alone does not remove its existing script patches; the
 test above restarted GTA. A fresh backup of the manually saved test state was
@@ -175,7 +210,7 @@ certain records, so this override does not enforce a 40-entry phone total.
 
 Further work must establish correct previous-car storage, single-car assignment
 per protagonist, delivery, and save/load behavior before more registrations.
-Whether excess cars are preserved with the override off remains unverified.
+Broader excess-car preservation beyond the tested 13-car save remains unverified.
 The toggle itself writes script instructions, not vehicle records or saves;
 the changed game behavior can nevertheless affect saved vehicle state.
 
@@ -186,14 +221,16 @@ References: [OpenRAGE](https://github.com/ragetools/openrage),
 ## Reproduce isolated tests
 
 Extract the owner's original 227-byte allowance function and the two original
-phone functions (848 and 1307 bytes) into local files. Do not commit game
+phone functions (848 and 1307 bytes), plus the original 845-byte registration
+function, into local files. Do not commit game
 resources or save files. With Clang, wasm-ld and Node available:
 
 ```sh
 clang --target=wasm32 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Werror -O2 \
   -Wl,--no-entry -Wl,--export-all src/garage_capacity_test.c -o garage-tests.wasm
 node src/test_garage.mjs garage-tests.wasm /path/to/capacity-original.bin \
-  /path/to/phone-original-1a341d.bin /path/to/phone-original-28a5f8.bin
+  /path/to/phone-original-1a341d.bin /path/to/phone-original-28a5f8.bin \
+  /path/to/registration-original.bin
 ```
 
 Build the PS5 payload with the repository's existing SDK build instructions.
