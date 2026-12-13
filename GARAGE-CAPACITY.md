@@ -13,21 +13,23 @@ automatically on launch.
 
 ## Use
 
-Load `vi-patch-garage-test2.elf` in place of the regular VI-Patch payload.
+Load `vi-patch-garage-test3.elf` in place of the regular VI-Patch payload.
 Open the pause menu and hold **L3 + R3** (both stick buttons, no other buttons)
 for one second. Release both before toggling again. A notification reports
-whether the override was enabled or the original calculation was restored.
-Close and reopen the shop menu after changing the allowance.
+whether allowance 40 plus the phone assignment correction were enabled, or
+both original behaviors were restored. Close and reopen the shop and phone
+menus after toggling. Stop an existing VI-Patch payload before replacing it.
 
 The toggle is deliberately limited to the pause menu. The payload briefly
 suspends the process, verifies that suspension completed, rechecks the script,
-writes eight bytes and reads them back, then resumes the process. If verification
-fails, it tries to restore the previous eight bytes. An unfamiliar script is
+writes eight allowance bytes and three phone-script bytes and reads them back,
+then resumes the process. Both targets are validated before writing. If a write
+fails, it attempts to restore the previous state. An unfamiliar script is
 left alone. Status and errors go to `/data/vi-patch/payload.log`.
 
 The setting is not persisted. A fresh game process starts with its original
 scripts. Restarting only the payload does not clear an override already in
-game memory; the next toggle detects its actual state. Test build 2 has no
+game memory; the next toggle detects its actual state. Test build 3 has no
 automatic reapplication mechanism. The player corrected their initial report:
 reapplying the patch after loading the save was not necessary in that test.
 
@@ -49,9 +51,10 @@ reapplying the patch after loading the save was not necessary in that test.
   returned a 1096-byte process record while the SDK structure is 1088 bytes.
   Test build 2 uses a bounded 2048-byte buffer; a read-only console probe
   confirmed successful process-state reads. No garage write occurred in test 1.
-- The payload builds with LLVM 18.1.8 and PS5 Payload SDK 0.50. Twenty isolated
-  tests cover discovery, changed code/build rejection, enable/restore, repeated
-  requests, stale/duplicate pointers, read failure and partial-write rollback.
+- The payload builds with LLVM 18.1.8 and PS5 Payload SDK 0.50. Forty-one isolated
+  tests cover both targets and their combined toggle: discovery, changed code/
+  build rejection, enable/restore, repeated requests, stale/duplicate pointers,
+  read failure, mixed phone-patch rejection and partial-write rollback.
 
 The script pool is discovered through build-specific executable RVAs; the pool
 layout, script identity, build ID, code size and complete normalized function
@@ -94,6 +97,38 @@ No repair of vehicle records or save data has been attempted. The investigation
 is focused on assignment, phone status and storage; automatic reapplication is
 not an established fix for the reported behavior.
 
+## Test build 3: phone assignment correction
+
+The player subsequently identified a repeatable phone-only symptom: after
+requesting another car, the current and previous cars retain character badges,
+although only the latest appears on the map. Code inspection found that phone
+sorting and badges read the vehicle view's equipped byte at offset 8. The
+saved assignment flag is exposed separately at offset 9. A read-only snapshot
+found a previous car with the saved assignment bit cleared but equipped still
+set, while the current car retained its assignment bit.
+
+Test build 3 changes three operand bytes so the phone uses offset 9 for these
+checks. It does not directly clear equipped flags, tracked assignments or save
+records. It is intended to put a previously unassigned car in the Garage
+section without a character badge; it does not establish additional storage.
+
+- Phone program: `0x17CA1D94`, build `0xEADBCE67`, code size `0x2EDE2D`.
+- Badge function: `0x1A341D`, 848 bytes, normalized FNV-1a `0x101217BD`.
+- List function: `0x28A5F8`, 1307 bytes, normalized FNV-1a `0x2D78DE1B`.
+- Patch code offsets: `0x1A34BC`, `0x1A373C`, `0x28A92E`.
+- OpenRAGE independently decoded the changes as two extraction offsets and
+  one load offset changing from 8 to 9. Complete normalized function hashes
+  must match; partial or unfamiliar modifications are refused.
+- The read-only console preflight matched both programs with the toggle off.
+  Test build 3 has compiled and passed isolated tests, but its phone behavior
+  has not yet been verified in-game.
+
+Test on the separate save: enable the toggle, reopen the phone, and request
+two cars in succession. Check that only the latest car has the current
+character's badge, the previous car is in Garage without that badge, the other
+protagonist's assignment remains correct, and delivery still works. Off should
+restore the original allowance and phone behavior, without deleting records.
+
 ## Validation still required
 
 This is not a validated 40-car release. Forty is the requested override target.
@@ -113,13 +148,15 @@ References: [OpenRAGE](https://github.com/ragetools/openrage),
 
 ## Reproduce isolated tests
 
-Extract the owner's original 227-byte function into a local file. Do not commit
-game resources or save files. With Clang, wasm-ld and Node available:
+Extract the owner's original 227-byte allowance function and the two original
+phone functions (848 and 1307 bytes) into local files. Do not commit game
+resources or save files. With Clang, wasm-ld and Node available:
 
 ```sh
 clang --target=wasm32 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Werror -O2 \
   -Wl,--no-entry -Wl,--export-all src/garage_capacity_test.c -o garage-tests.wasm
-node src/test_garage.mjs garage-tests.wasm /path/to/capacity-original.bin
+node src/test_garage.mjs garage-tests.wasm /path/to/capacity-original.bin \
+  /path/to/phone-original-1a341d.bin /path/to/phone-original-28a5f8.bin
 ```
 
 Build the PS5 payload with the repository's existing SDK build instructions.

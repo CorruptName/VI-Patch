@@ -1,6 +1,10 @@
 /* Freestanding tests: the runner supplies the owner's 227-byte function.
  * No extracted game code or save data is included in this repository. */
 #include "garage_capacity.h"
+#include "phone_assignment.h"
+static uint8_t phone_fixture[2155],phone_badge[848],phone_list[1307],phone_header[256];
+static int fail_at;
+static const uint64_t PHONE_PROGRAM=0x400000,PHONE_CODE=0x500000;
 static uint8_t fixture[GC_FUNCTION_SIZE],code[GC_FUNCTION_SIZE],store[11],pool_head[16],pool[112],header[256];
 static int writes,fail_write,fail_read;
 static const uint64_t POOL=0x100000,PROGRAM=0x200000,CODE=0x300000;
@@ -18,25 +22,39 @@ static int read_mock(void *ctx,uint64_t a,void *out,size_t n){
     if(!mapped(a,out,n,GC_POOL_RVA,pool_head,sizeof pool_head))return 0;
     if(!mapped(a,out,n,POOL,pool,sizeof pool))return 0;
     if(!mapped(a,out,n,PROGRAM,header,sizeof header))return 0;
+    if(!mapped(a,out,n,PHONE_PROGRAM,phone_header,sizeof phone_header))return 0;
+    if(!mapped(a,out,n,PHONE_CODE+0x1A341D,phone_badge,sizeof phone_badge))return 0;
+    if(!mapped(a,out,n,PHONE_CODE+0x28A5F8,phone_list,sizeof phone_list))return 0;
     return mapped(a,out,n,CODE+GC_FUNCTION_OFFSET,code,sizeof code);
 }
 static int write_mock(void *ctx,uint64_t a,const void *src,size_t n){
     (void)ctx;writes++;
+    for(unsigned i=0;i<3;i++)if(a==PHONE_CODE+gp_offsets[i]&&n==1){
+        uint8_t *p=i<2?phone_badge+gp_offsets[i]-0x1A341D:phone_list+gp_offsets[i]-0x28A5F8;
+        *p=*(const uint8_t *)src; /* failure can occur after memory changed */
+        return fail_write==2||writes==fail_at?-1:0;
+    }
     if(a!=CODE+GC_FUNCTION_OFFSET+3||n!=8)return -1;
     if(fail_write==2|| (fail_write==1&&writes==1)){memcpy(code+3,src,3);return -1;}
     memcpy(code+3,src,n);return 0;
 }
 uint8_t *fixture_address(void){return fixture;}
+uint8_t *phone_fixture_address(void){return phone_fixture;}
 static void reset(void){
     memcpy(code,fixture,sizeof code);memcpy(store,"ScriptStore",11);
     memset(header,0,sizeof header);memset(pool,0,sizeof pool);
     put64(pool_head,POOL);put32(pool_head+8,56);put32(pool_head+12,1);put64(pool,PROGRAM);
     put32(header+0x10,GC_PROGRAM_HASH);put32(header+0x18,111);put32(header+0x1c,GC_BUILD_ID);
-    put64(header+0xe8,CODE);put32(header+0xf8,GC_CODE_SIZE);writes=fail_write=fail_read=0;
+    put64(header+0xe8,CODE);put32(header+0xf8,GC_CODE_SIZE);writes=fail_write=fail_read=fail_at=0;
+    memcpy(phone_badge,phone_fixture,848);memcpy(phone_list,phone_fixture+848,1307);memset(phone_header,0,sizeof phone_header);
+    put32(phone_header+0x10,GP_PROGRAM_HASH);put32(phone_header+0x18,111);put32(phone_header+0x1c,GC_BUILD_ID);
+    put64(phone_header+0xe8,PHONE_CODE);put32(phone_header+0xf8,GP_CODE_SIZE);
 }
 #define CHECK(x) do {if(!(x))return __LINE__;}while(0)
 int run_test(int which){
     reset();struct gc_memory m={0,read_mock,write_mock,0};struct gc_target t={0};int on=-1;
+    struct gp_target phone={0};
+    if(which>=20){put32(pool_head+12,2);put64(pool+56,PHONE_PROGRAM);}
     switch(which){
     case 0: CHECK(gc_validate_code(code,&on)==GC_OK&&on==0);break;
     case 1: CHECK(gc_set_stopped(&m,1,&t)==GC_OK&&t.on==1&&writes==1);CHECK(gc_validate_code(code,&on)==GC_OK&&on==1);break;
@@ -58,6 +76,25 @@ int run_test(int which){
     case 17: CHECK(gc_set_stopped(&m,2,&t)==GC_UNSUPPORTED&&writes==0);break;
     case 18: put64(header+0xe8,0x800000000000ULL-1);CHECK(gc_set_stopped(&m,1,&t)==GC_UNSUPPORTED&&writes==0);break;
     case 19: CHECK(gc_find(&m,&t)==GC_OK);put64(pool,0);CHECK(gc_set_stopped(&m,1,&t)==GC_NOT_LOADED&&writes==0);break;
+    case 20: CHECK(gp_find(&m,&phone)==GC_OK&&phone.on==0);break;
+    case 21: CHECK(gp_set_stopped(&m,1,&phone)==GC_OK&&phone.on==1&&writes==3);CHECK(gp_find(&m,&phone)==GC_OK&&phone.on==1);break;
+    case 22: CHECK(gp_set_stopped(&m,1,&phone)==GC_OK);CHECK(gp_set_stopped(&m,0,&phone)==GC_OK);CHECK(gc_equal(phone_badge,phone_fixture,848)&&gc_equal(phone_list,phone_fixture+848,1307));break;
+    case 23: phone_badge[0]^=1;CHECK(gp_set_stopped(&m,1,&phone)==GC_UNSUPPORTED&&writes==0);break;
+    case 24: phone_list[1306]^=1;CHECK(gp_set_stopped(&m,1,&phone)==GC_UNSUPPORTED&&writes==0);break;
+    case 25: phone_badge[gp_offsets[0]-0x1A341D]=gp_after[0];CHECK(gp_set_stopped(&m,1,&phone)==GC_UNSUPPORTED&&writes==0);break;
+    case 26: case 27: case 28:
+        fail_at=which-25;CHECK(gp_set_stopped(&m,1,&phone)==GC_WRITE_ERROR);CHECK(gp_find(&m,&phone)==GC_OK&&phone.on==0);break;
+    case 29: fail_write=2;CHECK(gp_set_stopped(&m,1,&phone)==GC_ROLLBACK_ERROR);break;
+    case 30: CHECK(garage_bundle_set_stopped(&m,1,&t,&phone)==GC_OK&&t.on==1&&phone.on==1&&writes==4);CHECK(garage_bundle_set_stopped(&m,0,&t,&phone)==GC_OK&&t.on==0&&phone.on==0);break;
+    case 31: phone_list[3]^=1;CHECK(garage_bundle_set_stopped(&m,1,&t,&phone)==GC_UNSUPPORTED&&writes==0);break;
+    case 32: case 33: case 34:
+        fail_at=which-30;CHECK(garage_bundle_set_stopped(&m,1,&t,&phone)==GC_WRITE_ERROR);CHECK(gc_find(&m,&t)==GC_OK&&t.on==0);CHECK(gp_find(&m,&phone)==GC_OK&&phone.on==0);break;
+    case 35: CHECK(garage_bundle_set_stopped(&m,1,&t,&phone)==GC_OK);writes=0;CHECK(garage_bundle_set_stopped(&m,1,&t,&phone)==GC_OK&&writes==0);break;
+    case 36: phone_header[0x1c]^=1;CHECK(gp_set_stopped(&m,1,&phone)==GC_UNSUPPORTED&&writes==0);break;
+    case 37: put64(pool,PHONE_PROGRAM);CHECK(gp_set_stopped(&m,1,&phone)==GC_AMBIGUOUS&&writes==0);break;
+    case 38: put64(pool+56,0);CHECK(garage_bundle_set_stopped(&m,1,&t,&phone)==GC_NOT_LOADED&&writes==0);break;
+    case 39: fail_read=1;CHECK(gp_set_stopped(&m,1,&phone)==GC_READ_ERROR&&writes==0);break;
+    case 40: CHECK(gp_set_stopped(&m,2,&phone)==GC_UNSUPPORTED&&writes==0);break;
     default:return -1;
     }return 0;
 }
