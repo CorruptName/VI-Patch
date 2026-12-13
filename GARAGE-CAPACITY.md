@@ -120,8 +120,19 @@ section without a character badge; it does not establish additional storage.
   one load offset changing from 8 to 9. Complete normalized function hashes
   must match; partial or unfamiliar modifications are refused.
 - The read-only console preflight matched both programs with the toggle off.
-  Test build 3 has compiled and passed isolated tests, but its phone behavior
-  has not yet been verified in-game.
+  Test build 3 compiled and passed 41 isolated tests. After deployment, the
+  payload log confirmed successful enablement of both targets and process
+  resumption. The player reported that the phone assignment issue appears fixed.
+
+The player also observed a car remaining on the map at its previous location
+after requesting another vehicle. They believe it is the first car that lacked
+a garage destination, rather than necessarily the immediately previous car;
+this identification has not been independently verified. Requesting that car
+initially showed Unavailable, but became possible after driving farther away.
+This is consistent with a proximity restriction, not proof of its implementation
+or of successful storage. Persistent world vehicles remain a separate issue
+from the corrected phone badges. Save/load and eventual cleanup still need
+validation; no additional runtime changes were made for this observation.
 
 Test on the separate save: enable the toggle, reopen the phone, and request
 two cars in succession. Check that only the latest car has the current
