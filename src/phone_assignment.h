@@ -71,7 +71,7 @@ static int gp_set_stopped(const struct gc_memory *m,int want,struct gp_target *o
     }
     return rollback?GC_ROLLBACK_ERROR:GC_WRITE_ERROR;
 }
-static int garage_bundle_set_stopped(const struct gc_memory *m,int want,struct gc_target *capacity,struct gp_target *phone){
+static inline int garage_bundle_set_stopped(const struct gc_memory *m,int want,struct gc_target *capacity,struct gp_target *phone){
     if(want!=0&&want!=1)return GC_UNSUPPORTED;
     int r=gc_find(m,capacity);if(r)return r;
     r=gp_find(m,phone);if(r)return r;
